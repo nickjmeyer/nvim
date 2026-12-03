@@ -10,6 +10,24 @@ vim.opt.smartindent = true
 vim.opt.autochdir = true -- Change cwd in each buffer.
 vim.opt.autoread = true -- Reload files when changed on disk.
 
+-- Share yanks and puts with tmux, including when connected over SSH.
+-- tmux 3.2+ also forwards copies to the terminal clipboard with -w.
+if vim.env.TMUX and vim.fn.executable("tmux") == 1 then
+  vim.g.clipboard = {
+    name = "tmux",
+    copy = {
+      ["+"] = { "tmux", "load-buffer", "-w", "-" },
+      ["*"] = { "tmux", "load-buffer", "-w", "-" },
+    },
+    paste = {
+      ["+"] = { "tmux", "save-buffer", "-" },
+      ["*"] = { "tmux", "save-buffer", "-" },
+    },
+    cache_enabled = 0,
+  }
+  vim.opt.clipboard:append("unnamedplus")
+end
+
 require("config.lazy")
 
 -- Color scheme
