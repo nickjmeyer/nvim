@@ -29,6 +29,7 @@ if vim.env.TMUX and vim.fn.executable("tmux") == 1 then
 end
 
 require("config.lazy")
+require("pane_zoom")
 
 -- Color scheme
 require("tokyonight").setup({
