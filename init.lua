@@ -350,8 +350,11 @@ end, { noremap = true, silent = true, desc = "Switch to related file in same dir
 
 
 -- Copy the path to the current buffer to the `+` register.  Can be yanked with "+p.
-vim.keymap.set("n", "<leader>bp", ":let @+ = expand('%:p')<CR>",
-  { noremap = true, silent = true, desc = "Copy path to current buffer to register `+`." })
+vim.keymap.set("n", "<leader>bp", function()
+  local path = vim.fn.expand("%:p")
+  vim.fn.setreg("+", path)
+  vim.api.nvim_echo({ { "Copied path: " .. path } }, false, {})
+end, { noremap = true, silent = true, desc = "Copy path to current buffer to register `+`." })
 
 -- Trim whitespace when saving a file.
 vim.api.nvim_create_autocmd({ "BufWritePre" }, {
