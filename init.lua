@@ -126,14 +126,18 @@ vim.keymap.set("n", "<leader>ps", grep_project_files, { desc = "Grep project fil
 
 local find_directory_cmd = "find . -name \".git\" -prune -o -type d -print"
 
--- Use a normal :edit for directory entries so the configured file explorer
--- can handle them (Oil, netrw, or another directory plugin). fzf-lua formats
--- file entries for display, so parse that formatting before invoking :edit.
-local function edit_directory(selected, opts)
+local function edit_path(path)
+  vim.cmd.edit({ args = { vim.fn.fnameescape(path) } })
+end
+
+-- Use a normal :edit for fzf entries so the configured file explorer can
+-- handle them (Oil, netrw, or another directory plugin). fzf-lua formats file
+-- entries for display, so parse that formatting before invoking :edit.
+local function fzf_edit_callback(selected, opts)
   if not selected[1] then return end
   local entry = require("fzf-lua").path.entry_to_file(selected[1], opts)
   if not entry.path then return end
-  vim.cmd.edit({ args = { vim.fn.fnameescape(entry.path) } })
+  edit_path(entry.path)
 end
 
 -- Find project directories.  By default it tries to search from the root of
@@ -152,7 +156,7 @@ local function find_project_directories()
   require("fzf-lua").files({
     cmd = find_directory_cmd,
     cwd = dir_to_search,
-    actions = { ["enter"] = edit_directory },
+    actions = { ["enter"] = fzf_edit_callback },
   })
 end
 
@@ -171,7 +175,7 @@ vim.keymap.set("n", "<leader>ld", function()
     search = get_buffer_dir(),
     cmd = find_directory_cmd,
     cwd = get_buffer_dir(),
-    actions = { ["enter"] = edit_directory },
+    actions = { ["enter"] = fzf_edit_callback },
   })
 end, { desc = "Find files in same directory" })
 
@@ -284,10 +288,6 @@ local function list_related_files()
   return related_files
 end
 
-local function edit_file(path)
-  vim.cmd("edit " .. vim.fn.fnameescape(path))
-end
-
 -- Show related files with fzf-lua.
 local function open_related_file_picker(related_files)
   local directory = vim.fn.fnamemodify(related_files[1].path, ":h")
@@ -303,7 +303,7 @@ local function open_related_file_picker(related_files)
           local selected_name = selected_files[1]
           for _, file in ipairs(related_files) do
             if file.name == selected_name then
-              edit_file(file.path)
+              edit_path(file.path)
               return
             end
           end
@@ -324,7 +324,7 @@ vim.keymap.set("n", "<leader>lr", function()
   elseif #related_files == 0 then
     vim.notify("No related files.")
   elseif #related_files == 1 then
-    edit_file(related_files[1].path)
+    edit_path(related_files[1].path)
   else
     open_related_file_picker(related_files)
   end
