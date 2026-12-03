@@ -245,72 +245,90 @@ vim.api.nvim_create_user_command("ShowMRUBuffers",
   end,
   { desc = "Print MRU buffers."})
 
--- Determine if two files are related
+-- Determine if two files are related by comparing their names without the
+-- final extension.  The arguments may be full paths or just file names.
 local function are_files_related(file_a, file_b)
-  if vim.fn.fnamemodify(file_a, ":t") == vim.fn.fnamemodify(file_b, ":t")
-  then
-    return false
-  end
-  -- As long as the files aren't the same, they're releated if they're the same
-  -- after stripping the extension.  It may be useful to have this strip all
-  -- extensions so something like `foo.bar.baz` would compare similar to
-  -- `foo.bar`.
-  return vim.fn.fnamemodify(file_a, ":t:r") == vim.fn.fnamemodify(file_b, ":t:r")
+  local name_a = vim.fn.fnamemodify(file_a, ":t")
+  local name_b = vim.fn.fnamemodify(file_b, ":t")
+
+  return name_a ~= name_b
+    and vim.fn.fnamemodify(name_a, ":r") == vim.fn.fnamemodify(name_b, ":r")
 end
 
--- List related files
+-- List regular files related to the current buffer in the same directory.
 local function list_related_files()
-  if vim.bo.buftype ~= ""
-  then
-    vim.print("Not visiting a file.")
-    return {}
+  if vim.bo.buftype ~= "" then
+    return nil
   end
 
   local full_path = vim.api.nvim_buf_get_name(0)
-  local directory = vim.fn.fnamemodify(full_path, ':h')
-  local files_and_dirs = vim.fn.readdir(directory)
+  if full_path == "" then
+    return nil
+  end
 
+  local directory = vim.fn.fnamemodify(full_path, ":h")
+  local current_name = vim.fn.fnamemodify(full_path, ":t")
   local related_files = {}
 
-  -- Iterate and print each item
-  for _, item in ipairs(files_and_dirs) do
-    if are_files_related(full_path, item)
-    then
-      table.insert(related_files, item)
+  for _, name in ipairs(vim.fn.readdir(directory)) do
+    local path = vim.fs.joinpath(directory, name)
+    if vim.fn.isdirectory(path) == 0 and are_files_related(current_name, name) then
+      table.insert(related_files, { name = name, path = path })
     end
   end
+
+  table.sort(related_files, function(file_a, file_b)
+    return file_a.name < file_b.name
+  end)
+
   return related_files
 end
 
+local function edit_file(path)
+  vim.cmd("edit " .. vim.fn.fnameescape(path))
+end
+
+-- Show related files with fzf-lua.
+local function open_related_file_picker(related_files)
+  local directory = vim.fn.fnamemodify(related_files[1].path, ":h")
+  local names = vim.tbl_map(function(file)
+    return file.name
+  end, related_files)
+
+  local opts = {
+    cwd = directory,
+    actions = {
+      ["default"] = function(selected_files)
+        if #selected_files > 0 then
+          local selected_name = selected_files[1]
+          for _, file in ipairs(related_files) do
+            if file.name == selected_name then
+              edit_file(file.path)
+              return
+            end
+          end
+        end
+      end,
+    },
+  }
+  opts = require("fzf-lua").config.normalize_opts(opts, "files")
+  require("fzf-lua").fzf_exec(names, opts)
+end
 
 -- Switch to related file in same directory.
-vim.keymap.set("n", "<leader>lr",
-  function()
-    local related_files = list_related_files()
+vim.keymap.set("n", "<leader>lr", function()
+  local related_files = list_related_files()
 
-    if vim.tbl_isempty(related_files)
-    then
-      vim.print("No related files.")
-    elseif #related_files == 1
-    then
-      vim.print(string.format("%s/%s", directory, related_files[1]))
-      vim.cmd(string.format("edit %s", related_files[1]))
-    else
-      local opts = {
-        cwd = vim.fn.getcwd(),
-        actions = {
-          ["default"] = function(selected_files)
-            if #selected_files > 0 then
-              vim.cmd(string.format("edit %s", selected_files[1]))
-            end
-          end,
-        },
-      }
-      opts = require("fzf-lua").config.normalize_opts(opts, "files")
-      require("fzf-lua").fzf_exec(list_related_files(), opts)
-    end
-  end,
-  { noremap = true, silent = true, desc = "Switch to related file in same directory."})
+  if not related_files then
+    vim.notify("Not visiting a file.", vim.log.levels.WARN)
+  elseif #related_files == 0 then
+    vim.notify("No related files.")
+  elseif #related_files == 1 then
+    edit_file(related_files[1].path)
+  else
+    open_related_file_picker(related_files)
+  end
+end, { noremap = true, silent = true, desc = "Switch to related file in same directory." })
 
 
 -- Copy the path to the current buffer to the `+` register.  Can be yanked with "+p.
