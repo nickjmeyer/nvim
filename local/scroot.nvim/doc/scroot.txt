@@ -1,0 +1,234 @@
+*scroot.txt*  Snapshot reviews with a Markdown comment drawer
+
+Scroot requires Neovim 0.12+. No plugin or custom parser is required.
+
+CONTENTS                                                    *scroot*
+    Usage                     |scroot-usage|
+    Commands                  |scroot-commands|
+    Bindings                  |scroot-bindings|
+    Lifecycle and undo        |scroot-lifecycle|
+    Export                    |scroot-export|
+    Configuration             |scroot-configuration|
+    Adapters                  |scroot-adapters|
+    Installation and tests    |scroot-installation|
+
+USAGE                                                       *scroot-usage*
+
+Run :Scroot in a file, scratch buffer or Fugitive diff-content view
+(:Git diff, :Git diff --cached, :Git show). Scroot captures the current text,
+including unsaved changes, in a separate nonmodifiable review buffer. Changes to
+the original buffer do not affect it; deleting the original is also safe.
+
+Select source lines and press <CR> to create a comment in a full-width bottom
+split (the drawer). Each annotation owns an unlisted Markdown buffer. Switching
+annotations reuses the drawer without copying or losing text or undo history.
+Press <Esc> then CTRL-G to return to the source; <CR> on annotated source reopens
+a comment. Gutter dots mark all annotated lines; the active range is highlighted.
+Source line numbers are ordinary snapshot line numbers.
+
+Source and Markdown filetypes use your normal highlighting and indentation
+configuration. Their parses are independent; unfinished Markdown fences cannot
+capture other comments or source. No Scroot grammar or parser build is needed.
+
+COMMANDS                                                    *scroot-commands*
+
+:Scroot
+    Capture the current buffer, or return to its existing review. Running this
+    from a review or its comment buffer reuses that session.
+
+:Scroot annotate
+    Edit the comment covering the cursor, or create one on the current source
+    line. On source lines, an annotation ending on that line takes precedence
+    over the first covering annotation.
+
+:[range]Scroot add
+    Create an annotation for the source range (current line by default).
+    Visual character/block selections are expanded to whole lines. Overlapping
+    ranges are allowed. This command must run from the source snapshot.
+
+:Scroot edit
+    Open the annotation under the cursor in the drawer for editing.
+
+:Scroot delete
+    Remove the annotation under the cursor. Its buffer is retained for restore.
+
+:Scroot restore
+    Restore the most recently deleted annotation, including its text and undo
+    history. This replaces native undo for annotation deletion.
+
+:Scroot source
+    Return focus to the review source, leaving the drawer visible.
+
+:Scroot[!] close
+    From a comment, hide the drawer. From the source, end the session, prompting
+    Export and close / Discard / Cancel when feedback is unexported. Export
+    failures leave the session intact. Closing a saved review or choosing
+    Export and close copies the export path to the + clipboard register.
+    Discard, Cancel and drawer-only close leave the clipboard unchanged.
+    The bang discards without prompting.
+
+:w[rite][!] [path]
+:Scroot[!] export [path]
+    Export the entire review from either source or comment buffer. The first
+    save without a path creates a unique file in /tmp/scroot; subsequent saves
+    update it. An explicit path becomes the destination for future saves.
+    Each successful export copies the absolute file path to the + clipboard
+    register. Clipboard errors warn without failing the export.
+    Explicit existing paths require confirmation unless ! is supplied.
+    The reviewed source cannot be overwritten, even with !.
+
+:x[it]
+    Native behavior: export if the current buffer is modified, then close that
+    window. From an unchanged comment, this only closes the drawer; use :w to
+    ensure the whole review is exported or :Scroot close from the source to end
+    the session with an export prompt.
+
+:Scroot help
+    Show configured bindings (also g?).
+
+BINDINGS                                                    *scroot-bindings*
+
+Source, Normal mode:
+    <CR>        Create or edit annotation.
+    d           Delete annotation at cursor.
+    ]a / [a     Next/previous annotation source range; supports a count.
+    q           End session, checking for unexported feedback.
+    g?          Show configured shortcuts.
+
+Source, Visual mode:
+    <CR>        Annotate selected source lines.
+
+Comment drawer, Normal mode:
+    CTRL-G      Return focus to source.
+    q           Hide the drawer, retaining text and undo history.
+    g?          Show configured shortcuts.
+
+Comment text uses ordinary Vim editing, including <CR>, d, =, < and >. No
+mapping timeout changes or <nowait> mappings are used. There is no global start
+mapping. Mappings are buffer-local and configurable.
+
+LIFECYCLE AND UNDO                                          *scroot-lifecycle*
+
+Each comment has its own native undo tree; u, CTRL-R, g- and g+ work normally.
+Annotation creation/deletion and source ranges are session metadata rather than
+buffer edits. Use :Scroot restore to undo deletion. Comment buffers are unlisted
+and hidden when not displayed, so they do not appear in ordinary buffer lists.
+
+Closing the drawer retains the comment. Switching source buffers or tabs leaves
+the drawer open in its tab. Reopening a comment reuses the remembered window,
+even if it displays another file, and creates a new bottom split only if that
+window was closed. The other file's buffer remains available. Source review
+buffers use bufhidden=hide; closing a window does not itself end the session.
+Session cleanup closes the drawer only when it still displays an owned comment;
+a drawer displaying another file is left open.
+
+Unexported feedback marks the source review modified, even though its source
+text is nonmodifiable. Saving from either buffer marks all active comments and
+the review saved. Later edits and undo/redo update the review's modified state.
+Ordinary :bd refuses to delete a modified review; :confirm bd offers native
+Yes / No / Cancel, with Yes exporting through BufWriteCmd. :bd! discards it.
+Deleting, unloading or wiping the source review ends the session and wipes all
+its active and deleted comment buffers. Cleanup of windows/buffers is scheduled
+after lifecycle callbacks. Neovim's last window is retained and returns to the
+original buffer when available. There is no persistent session/resume feature.
+
+Deleting, unloading or wiping a comment buffer removes its annotation. Use q
+to hide the drawer and retain the comment. Use :Scroot delete to remove an
+annotation that you may want to recover with :Scroot restore.
+
+EXPORT                                                      *scroot-export*
+
+Markdown contains source metadata and one section per active annotation: ID,
+selected snapshot range, available location metadata, source excerpt, feedback.
+The complete snapshot is not embedded. Entries are ordered by source range.
+
+Default paths are /tmp/scroot/<project>-<source>-<review-id>.md. Names are
+sanitized and review IDs distinguish sessions, unnamed buffers and Git views.
+Files under /tmp may be cleared; choose an explicit path for durable exports.
+
+Ordinary excerpts include context_lines (default 3) before and after selection.
+Selections within one unified diff hunk include the whole hunk and file headers.
+Recognized diffs include old/new paths and line numbers. Other formats retain
+snapshot ranges. Git-quoted paths retain their quoted spelling. Selections
+spanning hunks use contextual excerpts.
+
+The metadata format is scroot-review-v1. File sources include absolute paths
+and captured modified state. Fugitive sources include available repository and
+Git command information. head_at_capture and branch_at_capture describe the
+repository at capture, not necessarily the reviewed revision. reviewed_commit
+is recorded when output has a commit heading. Generic buffers record names,
+filetypes and buffer types. Source buffers need not exist during export.
+
+Empty annotations must be completed or deleted. Source fences are longer than
+any backtick sequence they contain. Output is written atomically. Export leaves
+comment text and native undo history intact and permits further edits/exports.
+
+CONFIGURATION                                               *scroot-configuration*
+>
+    require('scroot').setup({
+      context_lines = 3,
+      drawer_height = 10,
+      adapters = {},
+      mappings = {
+        annotate = '<CR>', add = false, edit = false,
+        delete = 'd', restore = false,
+        next = ']a', previous = '[a',
+        close = 'q', source = '<C-g>', help = 'g?',
+      },
+    })
+<
+Setup is optional. Set a mapping to false to disable it, or mappings=false to
+disable all mappings. Existing sessions retain their configuration. The source,
+close and help mappings are available in comment buffers; other actions are
+mapped only in source buffers. The drawer height is its initial height; resize
+it with ordinary window commands.
+
+Highlight groups (override with nvim_set_hl()):
+    ScrootSign      Source gutter marker; defaults to DiagnosticInfo.
+    ScrootRange     Active annotation source range; defaults to Visual.
+
+ADAPTERS                                                    *scroot-adapters*
+
+Scroot checks custom adapters, bundled adapters, then the core file and generic
+buffer handlers. The first match wins. Fugitive support ships in
+lua/scroot/adapters/ and is enabled by default.
+>
+    {
+      id = 'my-source',
+      matches = function(ctx) return ctx.filetype == 'my-source' end,
+      describe = function(ctx)
+        return { label = ctx.name, kind = 'my-source', revision = 'example' }
+      end,
+      locate = function(ctx, first, last) -- optional
+        return { range = { first, last } }
+      end,
+    }
+<
+Capture context contains bufnr, name, buftype, filetype, modified, cwd and lines.
+Treat it as immutable. Ranges are one-based and inclusive. describe() returns
+JSON-serializable metadata; label describes the source and optional path names
+an underlying file that export must not overwrite. locate() returns optional
+JSON-serializable range metadata. Without it, Scroot uses its unified-diff
+location parser when applicable.
+An optional export_basename sets the source portion of the default export
+filename.
+
+INSTALLATION AND TESTS                                      *scroot-installation*
+                                                            *scroot-tests*
+With lazy.nvim:
+>
+    { dir = '/path/to/scroot.nvim', cmd = 'Scroot', opts = {} }
+<
+With another manager, add the plugin to runtimepath and optionally call setup().
+Fugitive is optional. Source/Markdown parsers are optional and managed by your
+usual configuration; no parser is required for annotation editing or export.
+
+From the plugin directory:
+>
+    nvim --headless -u NONE -i NONE -l tests/run.lua
+    SCROOT_FUGITIVE=/path/to/vim-fugitive nvim --headless -u NONE -i NONE -l tests/run.lua
+<
+The suite uses temporary files and a temporary Git repository with no network
+or Lua test framework.
+
+ vim:tw=78:ts=8:noet:ft=help:norl:
